@@ -6,7 +6,6 @@ from PIL import Image, UnidentifiedImageError
 import turtle
 
 
-
 #FUNCTION DEFINITIONS
 
 
@@ -25,7 +24,7 @@ def preload_frames(gif):
     #some images just dont load as gifs or are corrupted asf, so i need to default to 1
     #TOOK ME SO LONG TO FIGURE OUT RAHHHH >:(
     frame_count = getattr(gif, "n_frames", 1)
-    
+
     for frame in range(frame_count):
         gif.seek(frame)
 
@@ -51,8 +50,25 @@ closed_by_enter = False
 active_timer_id = None
 
 
+def _canvas_alive():
+    try:
+        return bool(wn is not None and wn.getcanvas().winfo_exists())
+    except Exception:
+        return False
+
+
+def reset_turtle_globals():
+    turtle.TurtleScreen._RUNNING = True
+    turtle._screen = None
+    turtle._turtles = []
+    turtle.Turtle._screen = None
+    turtle.Turtle._pen = None
+
+
 def close_on_enter(event=None):
     global closed_by_enter, active_timer_id
+    if closed_by_enter:
+        return "break"
     closed_by_enter = True
     try:
         canvas = wn.getcanvas()
@@ -62,14 +78,46 @@ def close_on_enter(event=None):
             except Exception:
                 pass
             active_timer_id = None
-        top = canvas.winfo_toplevel()
-        top.quit()
-        top.destroy()
-    except Exception:
         try:
-            wn.bye()
+            canvas.unbind("<Escape>")
         except Exception:
             pass
+        try:
+            top = canvas.winfo_toplevel()
+            top.unbind("<Escape>")
+            top.quit()
+        except Exception:
+            try:
+                wn.bye()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    try:
+        turtle.TurtleScreen._RUNNING = False
+    except Exception:
+        pass
+    return "break"
+
+
+def finish_window():
+    try:
+        wn.bye()
+    except Exception:
+        try:
+            canvas = wn.getcanvas()
+            top = canvas.winfo_toplevel()
+            top.destroy()
+        except Exception:
+            pass
+    try:
+        turtle.TurtleScreen._RUNNING = False
+        turtle._screen = None
+        turtle._turtles = []
+        turtle.Turtle._screen = None
+        turtle.Turtle._pen = None
+    except Exception:
+        pass
 
 ### END -------------------------------------
 
@@ -78,12 +126,12 @@ def close_on_enter(event=None):
 
 
 
-
-    
 def matrix_sequencing(matrix):
+    if closed_by_enter or not _canvas_alive():
+        return
     dryhippo.clear()
 
-    
+
     for y, row in enumerate(matrix):
         for x, colorRGB in enumerate(row):
             pixel(tuple(colorRGB),
@@ -95,6 +143,8 @@ def matrix_sequencing(matrix):
 
                   )
     dryhippo.ht()
+    if closed_by_enter or not _canvas_alive():
+        return
     wn.update()
 
 
@@ -102,9 +152,9 @@ def matrix_sequencing(matrix):
 
 ### I COPY AND PASTED THIS ONE STRAIGHT OFF OF STACK OVERFLOW, ITS NOT MINE
 
+
 def rgb_to_hex(rgb):
     return f"#{int(rgb[0]):02x}{int(rgb[1]):02x}{int(rgb[2]):02x}"
-
 
 
 def make_pixel_grid(grid_x, grid_y):
@@ -133,29 +183,38 @@ def make_pixel_grid(grid_x, grid_y):
 
 
 def fast_matrix_sequencing(matrix, cell_ids):
+    if closed_by_enter or not _canvas_alive():
+        return
     canvas = wn.getcanvas()
 
     for y, row in enumerate(matrix): #enumerate returns index, value
         row_ids = cell_ids[y]
         for x, rgb in enumerate(row):
             canvas.itemconfig(row_ids[x], fill=rgb_to_hex(rgb))
+    if closed_by_enter or not _canvas_alive():
+        return
     wn.update()
 
 def fast_play_gif(frames, cell_ids, delay, index=0):
+    global active_timer_id
+    if closed_by_enter or not _canvas_alive():
+        return
     fast_matrix_sequencing(frames[index], cell_ids)
     next_index = ((index + 1) % len(frames))
 
-    wn.ontimer(lambda: fast_play_gif(frames, cell_ids, delay, next_index), delay)
-    
+    if not closed_by_enter and _canvas_alive():
+        active_timer_id = wn.getcanvas().after(int(delay), lambda: fast_play_gif(frames, cell_ids, delay, next_index))
+
 
 
 def load_frame(frame):
-    
+
     init_frame = frame.convert("RGB")
     new_frame = init_frame.resize(grid_size, resample=Image.Resampling.BILINEAR)
 
     matrix = np.array(new_frame)
     return matrix
+
 
 
 
@@ -178,7 +237,12 @@ def check_if_gif(link):
 
 
 
+
+
 def play_gif(frames, delay, index=0):
+    global active_timer_id
+    if closed_by_enter or not _canvas_alive():
+        return
 
     #smh it requires you to have something inside the array thing, index just grabs all
     matrix_sequencing(frames[index])
@@ -187,25 +251,23 @@ def play_gif(frames, delay, index=0):
 
 
 
-
-    
-    wn.ontimer(lambda: play_gif(frames, delay, next_index), delay)
+    if not closed_by_enter and _canvas_alive():
+        active_timer_id = wn.getcanvas().after(int(delay), lambda: play_gif(frames, delay, next_index))
 
 
 
 
 def load_image(link):
-    print("wsg gang")
     #load webpage, spoof firefox so it looks like a real browser
     response = requests.get(link, headers={"User-Agent": "Mozilla/5.0"})
-    
+
     #load initial image from requests (I LOVE PY REQUESTS ITS SO BEAUTIFUL <3 )
     init_image = Image.open(BytesIO(response.content)).convert("RGB")
-    
-    
+
+
     #pixelize image as user requests, ---- the BILINEAR option is just a method of calculating pixel color
     image = init_image.resize(grid_size, resample=Image.Resampling.BILINEAR)
-    
+
     matrix = np.array(image)
     return matrix
 
@@ -238,7 +300,8 @@ def pixel(c, init_x, init_y, forward_x, forward_y):
     dryhippo.end_fill()
     dryhippo.penup()
 
-	
+
+
 
 #
 #
@@ -255,30 +318,32 @@ print("istg if anyone thinks this is ai\njust ask me and i WILL explain every\ns
 
 time.sleep(3)
 
-turtleSelection = input("this program can either use turtle or the underneath tkinter layer to render the image/gifs. I have to include the turtle version so i can get graded. turtle/tkinter: ").lower()
-print("")
-print(f"you selected: {turtleSelection}\n\n")
-time.sleep(0.7)
-print("be warned, this program doesn\'t work with all links because it\'s a bot\n")
-time.sleep(0.7)
-print("TEST GIF LINK: https://tinyurl.com/fixedisraelgif")
-print("TEST IMAGE LINK: https://tinyurl.com/pikachutestimage")
-
-#LOAD URL
-url = input("image link: ")
-print("\n")
-
-#CHECK IF GIF
-selection = check_if_gif(url)
-grid_size = get_me_grid_size()
-
-
-
 while True:
+    turtleSelection = input("this program can either use turtle or the underneath tkinter layer to render the image/gifs. I have to include the turtle version so i can get graded. turtle/tkinter: ").lower()
+    print("")
+    print(f"you selected: {turtleSelection}\n\n")
+    time.sleep(0.7)
+    print("be warned, this program doesn\'t work with all links because it\'s a bot\n")
+    time.sleep(0.7)
+    print("TEST GIF LINK: https://tinyurl.com/fixedisraelgif")
+    print("TEST IMAGE LINK: https://tinyurl.com/pikachutestimage")
+
+    #LOAD URL
+    url = input("image link: ")
+    print("\n")
+
+    #CHECK IF GIF
+    selection = check_if_gif(url)
+    grid_size = get_me_grid_size()
+    print("\nHIT ESC TO EXIT WINDOW\n")
+    time.sleep(1)
+
+
     closed_by_enter = False
 
     if turtleSelection == "turtle":
-        
+        reset_turtle_globals()
+
         #pyturtle defs, NOTE -- only do after grabbing inputs because it creates a window
         dryhippo = turtle.Turtle()
         wn = turtle.Screen()
@@ -289,28 +354,22 @@ while True:
 
         time.sleep(1)
         wn.listen()
-        wn.onkey(close_on_enter, "Return")
+        wn.onkey(close_on_enter, "Escape")
         canvas = wn.getcanvas()
-        canvas.focus_force()
-        canvas.bind("<Return>", close_on_enter)
-        canvas.winfo_toplevel().bind("<Return>", close_on_enter)
-        
+        canvas.bind("<Escape>", close_on_enter)
+        canvas.winfo_toplevel().bind("<Escape>", close_on_enter)
+        canvas.winfo_toplevel().protocol("WM_DELETE_WINDOW", close_on_enter)
+
         #do their sequencing depending on which they are
         if selection == "img":
-
-
-            
             matrix = load_image(url)
             matrix_sequencing(matrix)
-                        
-
             dryhippo.ht()
-
             wn.mainloop()
+            finish_window()
 
-        elif selection == "gif":            
+        elif selection == "gif":
             response = requests.get(url, headers={"User-Agent": "Mozilla/5.0"})
-
             with Image.open(BytesIO(response.content)) as gif:
                 delay = gif.info.get("duration", 100)
                 frames = preload_frames(gif)
@@ -318,25 +377,15 @@ while True:
             if grid_size[0] > 50:
                 delay = 0
             play_gif(frames, delay, 0)
-                
-
             dryhippo.ht()
-
             wn.mainloop()
+            finish_window()
 
         else:
             print("didnt work, try again")
-            break
-
-        if closed_by_enter:
-            turtleSelection = input("this program can either use\nturtle or the underneath tKinter layer to render\nthe image/gifs. I have to\n include the turtle version so i can get graded\n haha. turtle/tkinter: ").lower()
-            url = input("image link: ")
-            selection = check_if_gif(url)
-            grid_size = get_me_grid_size()
-            continue
-        break
 
     elif turtleSelection == "tkinter":
+        reset_turtle_globals()
         #pyturtle defs, NOTE -- only do after grabbing inputs because it creates a window
         dryhippo = turtle.Turtle()
         wn = turtle.Screen()
@@ -347,21 +396,18 @@ while True:
 
         time.sleep(1)
         wn.listen()
-        wn.onkey(close_on_enter, "Return")
+        wn.onkey(close_on_enter, "Escape")
         canvas = wn.getcanvas()
-        canvas.focus_force()
-        canvas.bind("<Return>", close_on_enter)
-        canvas.winfo_toplevel().bind("<Return>", close_on_enter)
-        
-        
-        
+        canvas.bind("<Escape>", close_on_enter)
+        canvas.winfo_toplevel().bind("<Escape>", close_on_enter)
+        canvas.winfo_toplevel().protocol("WM_DELETE_WINDOW", close_on_enter)
 
         if selection == "img":
             matrix = load_image(url)
             fast_matrix_sequencing(matrix, make_pixel_grid(grid_size[0], grid_size[1]))
             wn.mainloop()
-            
-            
+            finish_window()
+
         elif selection == "gif":
             response = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
             with Image.open(BytesIO(response.content)) as gif:
@@ -371,24 +417,22 @@ while True:
                 delay = 0
             fast_play_gif(frames, make_pixel_grid(grid_size[0], grid_size[1]), delay, 0)
             wn.mainloop()
+            finish_window()
 
         else:
             print("didnt work, try again")
-            break
 
-        if closed_by_enter:
-            turtleSelection = input("this program can either use\nturtle or the underneath tKinter layer to render\nthe image/gifs. I have to\n include the turtle version so i can get graded\n haha. turtle/tkinter: ").lower()
-            url = input("image link: ")
-            selection = check_if_gif(url)
-            grid_size = get_me_grid_size()
-            continue
-        break
-            
-        
     else:
-        turtleSelection = input("prolly a typo, turtle/tkinter: ").lower()
-    print("\n\n\n")
-        
+        print("prolly a typo, please try again")
+        continue
+
+    again = input("\nagain? y/n: ").lower().strip()
+    
+    if again != 'y' and again != 'yes':
+        print("PROJECT FLAMETHROWER OUT")
+        break
+
+
 #
 #
 #
@@ -396,17 +440,3 @@ while True:
 #
 #
 #
-
-
-
-
-
-
-
-
-
-
-
-
-
-
