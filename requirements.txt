@@ -1,0 +1,5 @@
+BytesIO
+requests
+numpy
+Pillow
+turtle
